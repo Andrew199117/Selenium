@@ -1,51 +1,249 @@
-import { Builder, Browser, By, until, WebDriver } from "selenium-webdriver";
-import { beforeAll, afterAll, test, expect } from "@jest/globals";
+import { Builder, By, until, WebDriver } from 'selenium-webdriver';
+import { jest, expect, test, beforeEach, afterEach } from '@jest/globals';
+
+jest.setTimeout(30000);
 
 let driver: WebDriver;
 
-beforeAll(async () => {
-  driver = await new Builder().forBrowser(Browser.CHROME).build();
-}, 30000);
+const baseUrl = 'https://the-internet.herokuapp.com';
 
-afterAll(async () => {
-  await driver.quit();
+beforeEach(async () => {
+    driver = await new Builder()
+        .forBrowser('chrome')
+        .build();
+
+    await driver.manage().setTimeouts({ implicit: 0 });
 });
 
-test("successful login", async () => {
-  await driver.get("https://www.saucedemo.com/");
+afterEach(async () => {
+    if (driver) {
+        await driver.quit();
+    }
+});
 
-  await driver.findElement(By.id("user-name")).sendKeys("standard_user");
+// 1. Successful login
 
-  await driver.findElement(By.id("password")).sendKeys("secret_sauce");
+test('successful login', async () => {
+    await driver.get(`${baseUrl}/login`);
 
-  await driver.findElement(By.id("login-button")).click();
+    await driver.findElement(By.id('username'))
+        .sendKeys('tomsmith');
 
-  await driver.wait(until.urlContains("/inventory.html"), 5000);
+    await driver.findElement(By.id('password'))
+        .sendKeys('SuperSecretPassword!');
 
-  const currentURL = await driver.getCurrentUrl();
-  expect(currentURL).toContain("/inventory.html");
+    await driver.findElement(By.css('button[type="submit"]'))
+        .click();
 
-  const title = await driver
-    .findElement(By.css('[data-test="title"]'))
-    .getText();
+    const message = await driver.wait(
+        until.elementLocated(By.id('flash')),
+        10000
+    );
 
-  expect(title).toBe("Products");
-}, 15000);
+    expect(await message.getText())
+        .toContain('You logged into a secure area!');
+});
 
-test("explicit wait", async () => {
-  await driver.get("https://the-internet.herokuapp.com/dynamic_loading/1");
+// 2. Explicit wait
 
-  await driver.findElement(By.css("#start > button")).click();
+test('explicit wait', async () => {
+    await driver.get(`${baseUrl}/dynamic_loading/1`);
 
-  const loader = await driver.findElement(By.id("loading"));
+    await driver.findElement(By.css('#start > button'))
+        .click();
 
-  await driver.wait(until.elementIsNotVisible(loader), 10000);
+    const finish = await driver.wait(
+        until.elementLocated(By.css('#finish h4')),
+        10000
+    );
 
-  const finish = await driver.findElement(By.id("finish"));
+    await driver.wait(
+        until.elementIsVisible(finish),
+        10000
+    );
 
-  await driver.wait(until.elementIsVisible(finish), 5000);
+    expect(await finish.getText()).toBe('Hello World!');
+});
 
-  const finallyText = await finish.getText();
+// 3. Implicit wait
 
-  expect(finallyText).toBe("Hello World!");
-}, 30000);
+test('implicit test', async () => {
+    await driver.manage().setTimeouts({
+        implicit: 10000
+    });
+
+    try {
+        await driver.get(`${baseUrl}/dynamic_loading/2`);
+
+        await driver.findElement(By.css('#start > button'))
+            .click();
+
+        const finallyText = await driver
+            .findElement(By.css('#finish h4'))
+            .getText();
+
+        expect(finallyText).toBe('Hello World!');
+
+    } finally {
+        await driver.manage().setTimeouts({
+            implicit: 0
+        });
+    }
+});
+
+// 4. Cookies
+
+test('get cookie', async () => {
+    await driver.get('https://www.selenium.dev');
+
+    await driver.manage().addCookie({
+        name: 'username',
+        value: 'student'
+    });
+
+    const cookie = await driver.manage()
+        .getCookie('username');
+
+    console.log(cookie);
+
+    expect(cookie?.name).toBe('username');
+    expect(cookie?.value).toBe('student');
+
+    await driver.manage().deleteAllCookies();
+
+    const cookies = await driver.manage().getCookies();
+
+    console.log(cookies);
+
+    expect(cookies).toHaveLength(0);
+});
+
+// 5. Drag and drop
+
+test('drag&drop', async () => {
+    await driver.get(`${baseUrl}/drag_and_drop`);
+
+    const columnA = await driver.findElement(
+        By.id('column-a')
+    );
+
+    const columnB = await driver.findElement(
+        By.id('column-b')
+    );
+
+    await driver.executeScript(`
+        const source = arguments[0];
+        const target = arguments[1];
+        const dataTransfer = new DataTransfer();
+
+        source.dispatchEvent(new DragEvent('dragstart', {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer
+        }));
+
+        target.dispatchEvent(new DragEvent('dragenter', {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer
+        }));
+
+        target.dispatchEvent(new DragEvent('dragover', {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer
+        }));
+
+        target.dispatchEvent(new DragEvent('drop', {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer
+        }));
+
+        source.dispatchEvent(new DragEvent('dragend', {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer
+        }));
+    `, columnA, columnB);
+
+    expect(await columnA.getText()).toBe('B');
+    expect(await columnB.getText()).toBe('A');
+});
+
+// 6. Hover
+
+test('hover', async () => {
+    await driver.get(`${baseUrl}/hovers`);
+
+    const figure = await driver.findElement(
+        By.css('.figure')
+    );
+
+    await driver.actions()
+        .move({ origin: figure })
+        .perform();
+
+    const caption = await figure.findElement(
+        By.css('.figcaption')
+    );
+
+    await driver.wait(
+        until.elementIsVisible(caption),
+        10000
+    );
+
+    expect(await caption.isDisplayed()).toBe(true);
+
+    expect(await caption.getText())
+        .toContain('name: user1');
+});
+
+// 7. Frame
+
+test.only('frame', async () => {
+    await driver.get(`${baseUrl}/iframe`);
+
+    const frame = await driver.wait(
+        until.elementLocated(By.id('mce_0_ifr')),
+        10000
+    );
+
+    await driver.switchTo().frame(frame);
+
+    try {
+        const editor = await driver.wait(
+            until.elementLocated(By.id('tinymce')),
+            10000
+        );
+
+        await driver.wait(
+            until.elementIsVisible(editor),
+            10000
+        );
+
+        await editor.clear();
+        await editor.click();
+        await editor.sendKeys('Test');
+
+        await driver.wait(
+            until.elementTextIs(editor, 'Test'),
+            5000
+        );
+
+        const editorText = await editor.getText();
+
+        expect(editorText).toBe('Test');
+
+    } finally {
+        await driver.switchTo().defaultContent();
+    }
+
+    const h3 = await driver.findElement(By.css('h3'));
+
+    expect(await h3.isDisplayed()).toBe(true);
+});
+
+
+
+
